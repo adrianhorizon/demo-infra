@@ -1,0 +1,19 @@
+# Al hacer push a main/master/develop, despliega a App Runner (dev o prod).
+# develop / feat / hotfix / fix → dev
+# main / master / release/* → prod
+name: Trigger Deploy
+
+on:
+  push:
+    branches: [main, master, develop]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: Deploy (${{ github.ref_name }})
+    uses: ./.github/workflows/deploy-apprunner.yml
+    with:
+      environment: ${{ (github.ref_name == 'main' || github.ref_name == 'master' || startsWith(github.ref_name, 'release/')) && 'prod' || 'dev' }}
+      branch: ${{ github.ref_name }}
+      port: 3000
+    secrets: inherit

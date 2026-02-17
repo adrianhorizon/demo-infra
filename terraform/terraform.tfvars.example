@@ -1,0 +1,12 @@
+# Copiar este archivo a terraform.tfvars y rellenar los valores.
+# terraform.tfvars no debe subirse al repositorio si contiene datos sensibles.
+
+aws_region   = "us-east-1"
+project_name = "users-microservice"
+environment  = "dev"
+app_port     = 8080
+app_image_tag = "latest"
+
+# Obligatorio: contraseña de la base de datos
+db_username = "postgres"
+db_password = "CAMBIAR_POR_CONTRASEÑA_SEGURA"

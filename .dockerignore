@@ -1,0 +1,14 @@
+node_modules
+dist
+.git
+.gitignore
+*.md
+.env*
+.terraform
+*.tfstate*
+Dockerfile
+docker-compose*.yml
+test
+coverage
+.nyc_output
+*.log

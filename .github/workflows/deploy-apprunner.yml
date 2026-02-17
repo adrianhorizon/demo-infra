@@ -1,0 +1,80 @@
+# Workflow reutilizable: Build → ECR → Deploy App Runner
+# Usa Access Keys (no rol OIDC). Llamar desde deploy-trigger.yml con inputs.
+name: Deploy AppRunner Service from ECR
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      branch:
+        required: true
+        type: string
+      port:
+        required: false
+        type: number
+        default: 3000
+jobs:
+  deploy-apprunner:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set environment based on branch
+        id: set-env
+        run: |
+          echo "github.head_ref: ${{ github.head_ref }}"
+          echo "github.base_ref: ${{ github.base_ref }}"
+          echo "environment: ${{ inputs.environment }}"
+          echo "github.ref_name: ${{ github.ref_name }}"
+          echo "input branch: ${{ inputs.branch }}"
+          if [[ "${{ github.head_ref }}" == "develop" || "${{ inputs.environment }}" == "develop" || "${{ inputs.branch }}" == "develop" || "${{ inputs.branch }}" =~ ^feat/.* || "${{ inputs.branch }}" =~ ^hotfix/.* || "${{ inputs.branch }}" =~ ^fix/.* ]]; then
+            echo "env=dev" >> $GITHUB_OUTPUT
+          elif [[ "${{ inputs.branch }}" =~ ^release/.* || "${{ inputs.branch }}" == "main" || "${{ inputs.branch }}" == "master" ]]; then
+            echo "env=prod" >> $GITHUB_OUTPUT
+          else
+            echo "env=none" >> $GITHUB_OUTPUT
+            exit 1
+          fi
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID_TERRAFORM }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY_TERRAFORM }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build, tag, and push image to Amazon ECR
+        id: build-image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          ECR_REPOSITORY: "${{ github.event.repository.name }}-${{ steps.set-env.outputs.env }}"
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG -t $ECR_REGISTRY/$ECR_REPOSITORY:latest .
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
+          echo "image=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" >> $GITHUB_OUTPUT
+
+      - name: Deploy to App Runner
+        id: deploy-apprunner
+        uses: awslabs/amazon-app-runner-deploy@main
+        with:
+          service: "${{ github.event.repository.name }}-${{ steps.set-env.outputs.env }}"
+          image: ${{ steps.build-image.outputs.image }}
+          access-role-arn: ${{ secrets.ROLE_ARN_APP_RUNNER }}
+          region: ${{ vars.AWS_REGION }}
+          cpu: 1
+          memory: 2
+          port: ${{ inputs.port }}
+          wait-for-service-stability: true
+
+      - name: App Runner ID
+        run: echo "App Runner ID ${{ steps.deploy-apprunner.outputs.service-id }}"
