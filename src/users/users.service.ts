@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Logger,
   NotFoundException,
   ConflictException,
 } from '@nestjs/common';
@@ -14,6 +15,8 @@ import { UpdateUserDto } from './dto/update-user.dto';
  */
 @Injectable()
 export class UsersService {
+  private readonly logger = new Logger(UsersService.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   /**
@@ -29,7 +32,11 @@ export class UsersService {
         `Ya existe un usuario con el email ${createUserDto.email}`,
       );
     }
-    return this.prisma.user.create({ data: createUserDto });
+    const user = await this.prisma.user.create({ data: createUserDto });
+    this.logger.log(
+      `Usuario creado: id=${user.id} email=${user.email} name=${user.name}`,
+    );
+    return user;
   }
 
   /**
@@ -41,6 +48,7 @@ export class UsersService {
     if (!user) {
       throw new NotFoundException(`Usuario con id ${id} no encontrado`);
     }
+    this.logger.log(`Usuario obtenido: id=${id} email=${user.email}`);
     return user;
   }
 
@@ -61,10 +69,14 @@ export class UsersService {
         );
       }
     }
-    return this.prisma.user.update({
+    const updated = await this.prisma.user.update({
       where: { id },
       data: updateUserDto,
     });
+    this.logger.log(
+      `Usuario actualizado: id=${id} email=${updated.email} name=${updated.name}`,
+    );
+    return updated;
   }
 
   /**
@@ -72,7 +84,8 @@ export class UsersService {
    * @throws NotFoundException si no existe el usuario.
    */
   async remove(id: string): Promise<void> {
-    await this.findOne(id);
+    const user = await this.findOne(id);
     await this.prisma.user.delete({ where: { id } });
+    this.logger.log(`Usuario eliminado: id=${id} email=${user.email}`);
   }
 }

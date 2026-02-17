@@ -1,165 +1,67 @@
-# Microservicio de gestión de usuarios (DevOps Evaluation)
+# Microservicio de usuarios
 
-Microservicio REST para la gestión de usuarios, desarrollado en **NestJS** con **PostgreSQL**, **Prisma** (y migraciones), contenedorizado con **Docker** e infraestructura como código con **Terraform** en **AWS App Runner**. Incluye dos ambientes: **dev** y **prod**.
+API REST de usuarios (NestJS + PostgreSQL + Prisma). Docker y Terraform para despliegue en AWS App Runner.
 
-## Funcionalidades
+## Correr en local
 
-- **Crear usuario**: `POST /users` con `name` y `email`.
-- **Obtener usuario**: `GET /users/:id` por identificador (UUID).
-- **Actualizar usuario**: `PATCH /users/:id` (opcional).
-- **Eliminar usuario**: `DELETE /users/:id` (opcional).
-
-## Stack técnico
-
-| Componente     | Tecnología        |
-|----------------|--------------------|
-| Lenguaje       | TypeScript (NestJS) |
-| Base de datos  | PostgreSQL         |
-| ORM / migraciones | Prisma         |
-| Contenedorización | Docker          |
-| IaC / runtime  | Terraform, AWS App Runner |
-| CDN / seguridad | CloudFront, WAF (opcional) |
-| CI/CD          | GitHub Actions → ECR → App Runner |
-
-## Estructura del proyecto
-
-```
-.
-├── .github/workflows/
-│   └── deploy.yml         # Build → ECR → Deploy App Runner
-├── prisma/
-│   ├── schema.prisma      # Modelo de datos y configuración Prisma
-│   └── migrations/        # Migraciones SQL
-├── src/
-│   ├── prisma/            # PrismaService
-│   ├── users/             # Módulo de usuarios (DTOs, servicio, controlador)
-│   ├── app.module.ts
-│   └── main.ts
-├── terraform/
-│   ├── modules/           # Módulos reutilizables (vpc, rds, ecr, apprunner, waf, cloudfront)
-│   ├── envs/
-│   │   ├── dev.tfvars
-│   │   └── prod.tfvars
-│   ├── main.tf            # Llamadas a módulos
-│   ├── variables.tf
-│   └── outputs.tf
-├── Dockerfile
-├── docker-compose.yml
-├── DEPLOYMENT.md          # Guía de despliegue (local, AWS, GitHub Actions)
-└── README.md
-```
-
-## Desarrollo local (sin Docker)
-
-1. **Requisitos:** Node.js 18+, PostgreSQL 14+.
-
-2. **Instalación:**
+Requisitos: Node.js 18+, PostgreSQL.
 
 ```bash
 npm install
-```
-
-3. **Variables de entorno:** la app usa [ConfigModule de NestJS](https://docs.nestjs.com/techniques/configuration), que carga un archivo `.env` desde la raíz del proyecto. Copia `.env.example` a `.env` y define `DATABASE_URL` o bien `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_DATABASE`. Para cargar `.env` antes del arranque (p. ej. con `node dist/main`), puedes usar `nest start --env-file .env` o definir las variables en el sistema.
-
-4. **Migraciones:**
-
-```bash
+cp .env.example .env   # editar .env con tu DATABASE_URL o DB_*
 npm run db:migrate:dev
-```
-
-5. **Ejecución:**
-
-```bash
 npm run start:dev
 ```
 
-El API estará en `http://localhost:3000`. Documentación Swagger: `http://localhost:3000/docs`.
+API en `http://localhost:8080`. Swagger en `http://localhost:8080/docs`.
 
-## Despliegue local con Docker
-
-1. **Levantar todo** (app + PostgreSQL; la app espera a que la BD esté sana):
+## Probar con Docker Compose
 
 ```bash
 docker compose up --build
 ```
 
-2. Cuando veas en logs algo como *"Nest application successfully started"*, la API está en **http://localhost:3000**. Documentación Swagger: **http://localhost:3000/docs**.
+Cuando arranque la app, la API queda en `http://localhost:8080`.
 
-3. **Probar el API** (en otra terminal):
+O importa en **Postman** la colección `postman/demo-infra-users-api.postman_collection.json`, pon `baseUrl` = `http://localhost:8080` y ejecuta las peticiones (Create user guarda el ID para Get/Update/Delete).
 
-```bash
-# Prueba automática (health + CRUD completo)
-./scripts/test-docker-api.sh
-```
+## Terraform: desarrollo
 
-O a mano:
+Inicializar y desplegar en el ambiente **dev** (crea VPC, RDS, ECR, App Runner; con `push_image_on_apply = true` también construye y sube la imagen):
 
 ```bash
-curl http://localhost:3000
-curl -X POST http://localhost:3000/users -H "Content-Type: application/json" -d '{"name":"Ana","email":"ana@test.com"}'
-# Usar el id que devuelva el POST en:
-curl http://localhost:3000/users/<id>
+cd terraform
+terraform init
+terraform apply -var-file=envs/dev.tfvars -var="db_password=TU_PASSWORD"
 ```
 
-El contenedor ejecuta `prisma migrate deploy` al arranque. Ver **DEPLOYMENT.md** para más ejemplos del API.
+Confirma con `yes`. Requiere AWS CLI y Docker si aplicas con push de imagen.
 
-## Despliegue en AWS (dev y prod)
+## Terraform: destruir
 
-Región por defecto: **us-east-1** (Virginia).
-
-1. Configurar variables en `terraform/envs/dev.tfvars` y `terraform/envs/prod.tfvars`, y definir `db_password`. Para que GitHub Actions despliegue al mismo ECR/App Runner, **`project_name`** debe coincidir con el nombre del repositorio (ej. `project_name = "demo-infra"`).
-2. Crear infraestructura por ambiente:
-   - Dev: `cd terraform && terraform init && terraform apply -var-file=envs/dev.tfvars -var="db_password=..."`
-   - Prod: `terraform apply -var-file=envs/prod.tfvars -var="db_password=..."`
-3. En GitHub: configurar secrets **AWS_ACCESS_KEY_ID_TERRAFORM**, **AWS_SECRET_ACCESS_KEY_TERRAFORM**, **ROLE_ARN_APP_RUNNER** (`terraform output -raw apprunner_access_role_arn`) y variable **AWS_REGION** = `us-east-1`.
-4. Push a `main`/`develop` dispara el despliegue (workflow **Trigger Deploy** → **Deploy AppRunner Service from ECR**).
-
-**Instrucciones detalladas:** [DEPLOYMENT.md](./DEPLOYMENT.md).
-
-## API de usuarios
-
-| Método   | Ruta        | Descripción        |
-|----------|-------------|--------------------|
-| POST     | /users      | Crear usuario      |
-| GET      | /users/:id  | Obtener usuario    |
-| PATCH    | /users/:id  | Actualizar usuario |
-| DELETE   | /users/:id  | Eliminar usuario   |
-
-**Crear usuario** – cuerpo JSON:
-
-```json
-{
-  "name": "Nombre del usuario",
-  "email": "correo@ejemplo.com"
-}
+```bash
+cd terraform
+terraform destroy -var-file=envs/dev.tfvars -var="db_password=TU_PASSWORD"
 ```
 
-**Actualizar usuario** – cuerpo JSON (campos opcionales):
-
-```json
-{
-  "name": "Nuevo nombre",
-  "email": "nuevo@ejemplo.com"
-}
-```
-
-## Scripts útiles
-
-| Script            | Descripción                    |
-|-------------------|--------------------------------|
-| `npm run build`   | Genera Prisma Client y compila NestJS |
-| `npm run db:migrate` | Aplica migraciones (producción/CI) |
-| `npm run db:migrate:dev` | Crea/aplica migraciones en desarrollo |
-| `npm run db:studio` | Abre Prisma Studio en el navegador |
+Confirma con `yes`.
 
 ## Tests
 
-- **Unit tests (NestJS)**: `npm run test` o `npm run test:unit` — no requieren BD.
-- **E2E (NestJS)**: `npm run test:e2e` — requieren PostgreSQL (ver abajo).
-- **Terraform**: `npm run test:terraform` (o `cd terraform && ./run-tests.sh`) — formato, `terraform validate` y opcionalmente `plan`. Ver **terraform/test/README.md**.
+- **Unit (NestJS):** `npm run test` — no requiere BD.
+- **E2E (NestJS):** `npm run test:e2e` — requiere PostgreSQL levantado (p. ej. con `docker compose up -d` solo el servicio de BD, o BD local).
+- **Terraform:** `npm run test:terraform` (o `cd terraform && ./run-tests.sh`) — formato, `terraform validate` y, si defines `TF_VAR_db_password`, también ejecuta `terraform plan` con dev.
 
-Guía detallada (comandos y cómo probar cada uno en local): **[TESTING.md](./TESTING.md)**.
+  ```bash
+  npm run test:terraform
+  # Con plan (requiere AWS y contraseña):
+  TF_VAR_db_password=TU_PASSWORD npm run test:terraform
+  ```
 
-## Licencia
+---
 
-UNLICENSED.
+Para probar el API (local o App Runner) puedes usar la colección **Postman** en `postman/demo-infra-users-api.postman_collection.json`: impórtala, configura la variable `baseUrl` y ejecuta las peticiones.
+
+# PDA:
+
+- cuando el app runner quede en healthy esperar unos dos min el dominio ya queda funcionando para pruebas

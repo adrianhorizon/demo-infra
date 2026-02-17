@@ -18,7 +18,7 @@ RUN apk add --no-cache curl
 WORKDIR /app
 
 ENV NODE_ENV=production
-ENV PORT=3000
+ENV PORT=8080
 
 COPY package*.json ./
 COPY prisma ./prisma
@@ -26,7 +26,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 COPY --from=builder /app/dist ./dist
 
-EXPOSE 3000
+EXPOSE 8080
 
 USER node
 
